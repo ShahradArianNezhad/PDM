@@ -7,8 +7,9 @@ import anyio
 
 class Download:
 
-    def __init__(self,url:str,threads:int):
+    def __init__(self,url:str,threads:int,client:httpx.AsyncClient|None=None):
         self.url:str=url
+        self.status:str = "none"
         self.headers:httpx.Headers=httpx.Headers() 
         self.downloads:dict[str, dict[str, str]] = dict()
         self.part_files:list[str]=list()
@@ -16,7 +17,10 @@ class Download:
         self.file_name:str =self.url.split('/')[-1]
         if('?' in self.file_name):self.file_name=self.file_name.split("?")[0]
         self.threads:int=threads
-        self.client:httpx.AsyncClient=httpx.AsyncClient(http2=True)
+
+        if(not client) : self.client:httpx.AsyncClient=httpx.AsyncClient(http2=True)
+        else:self.client=client
+
         self.max_retry_attemps:int=10
 
 
@@ -63,11 +67,16 @@ class Download:
                                     downloaded+=len(chunk)
                                     self.downloads[range_bytes]={"downloaded":f"{downloaded}","speed":f"{(len(chunk)/(time_now-time_then))//1024}KB/s"}
                                     time_then = time.time()
+                self.status="downloading"
             except:
                 while(attempts!=self.max_retry_attemps):
-                    if(await self._resume_download(range_bytes)=="DONE"):break
+                    if(await self._resume_download(range_bytes)=="DONE"):
+                        self.status="DONE"
+                        break
+                    self.status = "retrying"
                     attempts+=1
                     continue
+                else:self.status="FAIL"
 
     async def _resume_download(self,original_range_bytes:str): 
             start=int(original_range_bytes.split('-')[0])
@@ -88,11 +97,14 @@ class Download:
                                         downloaded+=len(chunk)
                                         self.downloads[original_range_bytes]={"downloaded":f"{downloaded}","speed":f"{(len(chunk)/(time_now-time_then))//1024}KB/s"}
                                         time_then = time.time()
+                self.status="downloading"
             except :
-                print("resume fail")
-                await asyncio.sleep(1)
+                self.status="retrying"
+                await asyncio.sleep(0.25)
                 return "FAIL"
-            else:return "DONE"
+            else:
+                self.status="DONE"
+                return "DONE"
 
 
                             
@@ -140,21 +152,30 @@ class Download:
                     with open(part_file,"rb") as infile:
                         _=outfile.write(infile.read())
 
-    async def _get_status(self): 
-        size = int(self.headers["Content-Length"])
-        while True:
+    async def get_status(self):
+        if self.status == "retrying":
+            print(f"{self.file_name} : retrying...")
+        elif self.status == "failed":
+            print(f"{self.file_name} : failed")
+        elif self.status == "DONE":
+            print(f"{self.file_name} : finished")
+        else:
+
+            try:
+                size = int(self.headers["Content-Length"])
+            except:
+                return 0
             total_speed=0
             total_downloaded=0
-            await asyncio.sleep(1)
             for _,value in self.downloads.items():
                 total_speed+=float(value["speed"][0:-4])
                 total_downloaded += int(value["downloaded"])
-            print(f"{total_speed}KB/s,{(total_downloaded/size)*100:.2f}%")
+            print(f"{self.file_name} : {total_speed}KB/s,{(total_downloaded/size)*100:.2f}%")
 
             
 
     async def _start(self):
-        _=asyncio.create_task(self._get_status())
+        #_=asyncio.create_task(self._get_status())
         self.part_files=await self._handle_ranged_downloads()
         self._merge_files()
 

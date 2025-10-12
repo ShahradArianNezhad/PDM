@@ -1,28 +1,53 @@
 import asyncio
-import tkinter as tk
-from tkinter import ttk
 from downloads import *
 from pathlib import Path
+import rich
+import clipboard
+import os
 
-Path("../temp").mkdir(parents=True,exist_ok=True)
-Path("../dest").mkdir(parents=True,exist_ok=True)
+download_dest_location = "../dest"
+temp_location = "../temp"
+
+Path(temp_location).mkdir(parents=True,exist_ok=True)
+Path(download_dest_location).mkdir(parents=True,exist_ok=True)
         
-#url ="https://dl5.dlhas.ir/hosein/Game/September2025/13/City.Game.Studio.v1.24.0-I_KnoW_www.Downloadha.com_.rar"
-url="https://dl2.soft98.ir/soft/i/Internet.Download.Manager.6.42.45.rar?1758387846"
+#url="https://dl6.dlhas.ir/hosein/game/August2020/09/The.Henry.Stickmin.Collection-PLAZA_www.Downloadha.com_.rar"
+
 threads = 8
+
+async def print_status(downloads:list[Download]):
+    while True:
+        _=await asyncio.gather(*(d.get_status() for d in downloads))
+        await asyncio.sleep(1)
+        _ = os .system("clear")
+
+    
+
+
+
+
+
+
+
 async def loop():
-    newDownload = Download(url,int(threads))
-    await newDownload.run()
-asyncio.run(loop())
+    links = clipboard.parseLinksFromClipboard()
+    if not links:
+        print("links not detected")
+        return 1
 
+    downloads = []
+    tasks = []
 
+    for link in links:
+        newDownload = Download(link,int(threads))
+        downloads.append(newDownload)
+        task=asyncio.create_task(newDownload.run())
+        tasks.append(task)
+    status_task=asyncio.create_task(print_status(downloads))
+    tasks.append(status_task)
+    _=await asyncio.gather(*tasks)
 
-
-
-
-
-
-
+_=asyncio.run(loop())
 
 
 
